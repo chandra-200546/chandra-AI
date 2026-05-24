@@ -1,8 +1,10 @@
 import logging
 import os
+import shutil
 import subprocess
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
+import webbrowser
 
 from config import WINDOWS_APP_PATHS
 
@@ -34,7 +36,11 @@ def _start_path(path: str) -> bool:
 def _try_shell_aliases(aliases: List[str]) -> bool:
     for alias in aliases:
         try:
-            subprocess.Popen(alias, shell=True)
+            # Avoid false positives from shell=True when command is missing.
+            resolved = shutil.which(alias)
+            if not resolved:
+                continue
+            subprocess.Popen([resolved], shell=False)
             return True
         except Exception:
             continue
@@ -44,6 +50,13 @@ def _try_shell_aliases(aliases: List[str]) -> bool:
 def open_app(app_key: str) -> str:
     app_key = app_key.lower().strip()
 
+    if app_key == "settings":
+        try:
+            os.startfile("ms-settings:")
+            return "Opening settings."
+        except Exception:
+            return "I could not open settings."
+
     fallback_paths = WINDOWS_APP_PATHS.get(app_key, [])
     for path in fallback_paths:
         if _start_path(path):
@@ -52,6 +65,14 @@ def open_app(app_key: str) -> str:
     aliases = APP_ALIASES.get(app_key, [app_key])
     if _try_shell_aliases(aliases):
         return f"Opening {app_key}."
+
+    # Browser fallback: open default browser if Chrome alias/path is unavailable.
+    if app_key in {"chrome", "edge"}:
+        try:
+            webbrowser.open("https://www.google.com")
+            return f"I could not find {app_key}, so I opened your default browser."
+        except Exception:
+            pass
 
     logger.warning("Failed to launch app: %s", app_key)
     return f"I could not find {app_key} on this system."
